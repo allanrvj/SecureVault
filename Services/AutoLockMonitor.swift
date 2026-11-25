@@ -15,7 +15,7 @@ import UIKit
 final class AutoLockMonitor {
     static let idleTimeout: TimeInterval = 60
 
-    private let touches = PassthroughSubject<Void, Never>()
+    private let touchEvents = PassthroughSubject<Void, Never>()
     private var cancellables = Set<AnyCancellable>()
     private var touchRecognizer: TouchRecognizer?
 
@@ -32,7 +32,7 @@ final class AutoLockMonitor {
         // "Activity" = a touch, or typing (the keyboard lives in its own
         // window, so taps on it never reach our touch recognizer).
         let activity = Publishers.Merge3(
-            touches,
+            touchEvents,
             notificationCenter.publisher(for: UITextField.textDidChangeNotification).map { _ in () },
             notificationCenter.publisher(for: UITextView.textDidChangeNotification).map { _ in () }
         )
@@ -45,8 +45,8 @@ final class AutoLockMonitor {
             .debounce(for: .seconds(idleTimeout), scheduler: DispatchQueue.main)
 
         Publishers.Merge(enteredBackground, idle)
-            .sink { onLock() }
-            .store(in: &cancellables)
+            .sink { onLock() } // Respond to either event
+            .store(in: &cancellables) // Retain the subscription
     }
 
     /// Call once the window exists (e.g. from the root view's onAppear).
@@ -64,7 +64,7 @@ final class AutoLockMonitor {
     }
 
     func registerActivity() {
-        touches.send()
+        touchEvents.send()
     }
 }
 
@@ -85,12 +85,5 @@ private final class TouchRecognizer: UIGestureRecognizer, UIGestureRecognizerDel
     override func touchesBegan(_: Set<UITouch>, with _: UIEvent) {
         onTouch()
         state = .failed // step aside so we never block other recognizers
-    }
-
-    func gestureRecognizer(
-        _: UIGestureRecognizer,
-        shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer
-    ) -> Bool {
-        true
     }
 }
