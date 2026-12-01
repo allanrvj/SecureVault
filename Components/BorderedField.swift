@@ -12,15 +12,11 @@ struct BorderedField<Content: View>: View {
 
     var body: some View {
         content
-            .autocorrectionDisabled()
-            .textInputAutocapitalization(.never)
             .padding()
             .overlay {
                 RoundedRectangle(cornerRadius: 6)
                     .stroke(Color.secondary.opacity(0.5))
             }
-            .padding(.horizontal, 30)
-            .padding(.bottom, 15)
     }
 }
 

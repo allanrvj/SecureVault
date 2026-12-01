@@ -1,5 +1,5 @@
 //
-//  SignupLoginView.swift
+//  LoginView.swift
 //  SecureVault
 //
 //  Created by Allan Ray Jasa on 13/10/2026.
@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-struct SignupLoginView: View {
+struct LoginView: View {
     @State private var email = ""
     @State private var password = ""
     @FocusState private var focusedField: Field?
@@ -19,9 +19,8 @@ struct SignupLoginView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 32) {
-                header
-
-                VStack(spacing: 16) {
+                AuthHeader(subtitle: "Sign in to open your vault")
+                VStack(spacing: 24) {
                     BorderedField {
                         TextField("Email", text: $email)
                             .textContentType(.emailAddress)
@@ -46,12 +45,11 @@ struct SignupLoginView: View {
                     }
 
                     if let errorMessage = viewModel.errorMessage {
-                        Text(errorMessage)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .multilineTextAlignment(.center)
+                        FormErrorText(errorText: errorMessage)
                     }
                 }
+                .padding(.horizontal, 30)
+                .padding(.bottom, 15) // extra room before the primary button
 
                 Button(action: submit) {
                     if viewModel.isSubmitting {
@@ -62,6 +60,10 @@ struct SignupLoginView: View {
                 }
                 .primaryButtonStyle()
                 .disabled(!canSubmit)
+                HStack(spacing: 4) {
+                    Text("Don't have an account?")
+                    NavigationLink("Sign up") { SignUpView(viewModel: viewModel) }
+                }
             }
             .padding(.horizontal, 24)
             .padding(.top, 72)
@@ -69,18 +71,6 @@ struct SignupLoginView: View {
         .scrollDismissesKeyboard(.interactively)
         .onTapGesture { focusedField = nil }
         .background(Color(.systemGroupedBackground))
-    }
-
-    private var header: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "lock.shield.fill")
-                .font(.system(size: 56))
-                .foregroundStyle(.tint)
-            Text("SecureVault")
-                .font(.largeTitle.bold())
-            Text("Sign in to open your vault")
-                .foregroundStyle(.secondary)
-        }
     }
 
     private func submit() {
@@ -94,6 +84,6 @@ struct SignupLoginView: View {
 
 #if DEBUG
     #Preview {
-        SignupLoginView(viewModel: .preview)
+        LoginView(viewModel: .preview)
     }
 #endif // DEBUG

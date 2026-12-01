@@ -26,4 +26,11 @@ struct SupabaseAuthService: AuthService {
         // Throws if there is no session (or it can't be refreshed)
         await (try? client.auth.session) != nil
     }
+
+    func signUp(email: String, password: String) async throws -> SignUpOutcome {
+        let response = try await client.auth.signUp(email: email, password: password)
+        // No session means Supabase is waiting for the user to confirm their email.
+        // (Check the AuthResponse shape in your supabase-swift version.)
+        return response.session == nil ? .needsEmailConfirmation : .signedIn
+    }
 }

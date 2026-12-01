@@ -58,6 +58,29 @@ final class AuthViewModel {
         }
     }
 
+    var pendingConfirmationEmail: String? // drives a "check your inbox" message
+
+    func signUp(email: String, password: String) async {
+        isSubmitting = true
+        errorMessage = nil
+        defer { isSubmitting = false }
+
+        do {
+            switch try await service.signUp(email: email, password: password) {
+            case .signedIn:
+                state = .signedIn
+            case .needsEmailConfirmation:
+                pendingConfirmationEmail = email
+            }
+        } catch {
+            errorMessage = "Couldn't create your account. Please try again."
+        }
+    }
+
+    func clearError() {
+        errorMessage = nil
+    }
+
     func signOut() async {
         isSubmitting = true
         defer { isSubmitting = false }

@@ -7,8 +7,11 @@
 
 import Foundation
 
+enum SignUpOutcome { case signedIn, needsEmailConfirmation }
+
 protocol AuthService {
     func signIn(email: String, password: String) async throws
     func signOut() async throws
     func hasValidSession() async -> Bool
+    func signUp(email: String, password: String) async throws -> SignUpOutcome
 }

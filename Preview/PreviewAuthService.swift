@@ -14,6 +14,10 @@ import Foundation
         func hasValidSession() async -> Bool {
             true
         }
+
+        func signUp(email _: String, password _: String) async throws -> SignUpOutcome {
+            .signedIn
+        }
     }
 
     extension AuthViewModel {

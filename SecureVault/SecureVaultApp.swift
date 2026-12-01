@@ -41,7 +41,7 @@ struct SecureVaultApp: App {
                 case .locked:
                     LockedView(viewModel: viewModel)
                 case .signedOut:
-                    SignupLoginView(viewModel: viewModel)
+                    NavigationStack { LoginView(viewModel: viewModel) }
                 case .signedIn:
                     HomeView(viewModel: viewModel)
                 }
