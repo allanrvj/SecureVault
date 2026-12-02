@@ -20,12 +20,12 @@ import XCTest
 struct TestError: Error {}
 
 final class FakeAuthService: AuthService, @unchecked Sendable {
-    func signUp(email: String, password: String) async throws -> SecureVault.SignUpOutcome {
+    func signUp(email _: String, password _: String) async throws -> SecureVault.SignUpOutcome {
         .signedIn
     }
-    
-    func resendConfirmation(email: String) async throws {}
-    
+
+    func resendConfirmation(email _: String) async throws {}
+
     var hasSession = false
     var signInError: Error?
     var signOutError: Error?
