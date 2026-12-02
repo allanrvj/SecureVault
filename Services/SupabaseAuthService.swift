@@ -33,4 +33,8 @@ struct SupabaseAuthService: AuthService {
         // (Check the AuthResponse shape in your supabase-swift version.)
         return response.session == nil ? .needsEmailConfirmation : .signedIn
     }
+
+    func resendConfirmation(email: String) async throws {
+        try await client.auth.resend(email: email, type: .signup)
+    }
 }

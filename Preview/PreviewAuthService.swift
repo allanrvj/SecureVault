@@ -18,6 +18,8 @@ import Foundation
         func signUp(email _: String, password _: String) async throws -> SignUpOutcome {
             .signedIn
         }
+
+        func resendConfirmation(email _: String) async throws {}
     }
 
     extension AuthViewModel {

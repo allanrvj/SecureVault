@@ -77,6 +77,18 @@ final class AuthViewModel {
         }
     }
 
+    func resendConfirmation() async {
+        guard let email = pendingConfirmationEmail else { return }
+        isSubmitting = true
+        errorMessage = nil
+        defer { isSubmitting = false }
+        do {
+            try await service.resendConfirmation(email: email)
+        } catch {
+            errorMessage = "Couldn't resend the email. Please wait a minute and try again."
+        }
+    }
+
     func clearError() {
         errorMessage = nil
     }
