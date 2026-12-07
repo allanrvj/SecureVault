@@ -60,10 +60,11 @@ struct LoginView: View {
                 }
                 .primaryButtonStyle()
                 .disabled(!canSubmit)
-                HStack(spacing: 4) {
-                    Text("Don't have an account?")
-                    NavigationLink("Sign up") { SignUpView(viewModel: viewModel) }
-                }
+//              Commented out until it's finished
+//                HStack(spacing: 4) {
+//                    Text("Don't have an account?")
+//                    NavigationLink("Sign up") { SignUpView(viewModel: viewModel) }
+//                }
             }
             .padding(.horizontal, 24)
             .padding(.top, 72)
