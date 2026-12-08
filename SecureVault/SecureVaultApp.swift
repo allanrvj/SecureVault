@@ -25,6 +25,11 @@ struct SecureVaultApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(viewModel: authViewModel)
+                .onOpenURL { url in
+                    Task {
+                        await authViewModel.handleAuthRedirect(url)
+                    }
+                }
         }
     }
 

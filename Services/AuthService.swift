@@ -15,4 +15,5 @@ protocol AuthService {
     func hasValidSession() async -> Bool
     func signUp(email: String, password: String) async throws -> SignUpOutcome
     func resendConfirmation(email: String) async throws
+    func handleAuthRedirect(_ url: URL) async throws
 }

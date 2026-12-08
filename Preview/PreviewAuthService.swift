@@ -20,6 +20,7 @@ import Foundation
         }
 
         func resendConfirmation(email _: String) async throws {}
+        func handleAuthRedirect(_: URL) async throws {}
     }
 
     extension AuthViewModel {

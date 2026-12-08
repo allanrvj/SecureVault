@@ -93,6 +93,31 @@ final class AuthViewModel {
         errorMessage = nil
     }
 
+    func handleAuthRedirect(_ url: URL) async {
+        // Ignore URLs that aren't our authentication callback.
+        guard url.scheme == "securevault",
+              url.host == "login-callback" else {
+            return
+        }
+
+        errorMessage = nil
+
+        do {
+            try await service.handleAuthRedirect(url)
+
+            // Email confirmation succeeded.
+            pendingConfirmationEmail = nil
+
+            // Apply the same biometric-lock behavior as session restoration.
+            isBiometricLockEnabled = preference.isEnabled()
+            state = isBiometricLockEnabled ? .locked : .signedIn
+
+        } catch {
+            errorMessage = "Couldn't verify your email. Please try the link again."
+            state = .signedOut
+        }
+    }
+
     func signOut() async {
         isSubmitting = true
         defer { isSubmitting = false }

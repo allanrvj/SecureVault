@@ -65,6 +65,8 @@ final class FakeAuthService: AuthService, @unchecked Sendable {
     func hasValidSession() async -> Bool {
         hasSession
     }
+
+    func handleAuthRedirect(_: URL) async throws {}
 }
 
 final class FakeDeviceAuthenticator: DeviceAuthenticator, @unchecked Sendable {

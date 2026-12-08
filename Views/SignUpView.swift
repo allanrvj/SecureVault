@@ -18,6 +18,14 @@ struct SignUpView: View {
     private enum Field { case email, password, repeatPassword }
 
     var body: some View {
+        if let email = viewModel.pendingConfirmationEmail {
+            CheckInboxView(email: email, viewModel: viewModel)
+        } else {
+            form
+        }
+    }
+
+    private var form: some View {
         ScrollView {
             VStack(spacing: 32) {
                 AuthHeader(subtitle: "Create an account")
@@ -88,7 +96,12 @@ struct SignUpView: View {
     }
 
     private func submit() {
-        Task { await viewModel.signUp(email: email, password: password) }
+        Task {
+            await viewModel.signUp(email: email, password: password)
+            // Don't keep the password in memory longer than needed
+            password = ""
+            repeatPassword = ""
+        }
     }
 
     private var passwordsMatch: Bool {
