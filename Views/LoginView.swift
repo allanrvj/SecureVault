@@ -71,6 +71,9 @@ struct LoginView: View {
         .scrollDismissesKeyboard(.interactively)
         .onTapGesture { focusedField = nil }
         .background(Color(.systemGroupedBackground))
+        .onAppear {
+            viewModel.clearError()
+        }
     }
 
     private func submit() {

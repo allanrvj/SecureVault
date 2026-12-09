@@ -13,6 +13,9 @@ struct SignUpView: View {
     @State private var repeatPassword = ""
     @FocusState private var focusedField: Field?
 
+    @State private var showPasswords = false
+    @Environment(\.scenePhase) private var scenePhase
+
     let viewModel: AuthViewModel
 
     private enum Field { case email, password, repeatPassword }
@@ -43,11 +46,17 @@ struct SignUpView: View {
 
                     VStack(alignment: .leading, spacing: 6) {
                         BorderedField {
-                            SecureField("Password", text: $password)
-                                .textContentType(.newPassword)
-                                .focused($focusedField, equals: .password)
-                                .submitLabel(.next)
-                                .onSubmit { focusedField = .repeatPassword }
+                            HStack {
+                                passwordField("Password", text: $password, field: .password)
+                                    .submitLabel(.next)
+                                    .onSubmit { focusedField = .repeatPassword }
+
+                                Button(action: toggleReveal) {
+                                    Image(systemName: showPasswords ? "eye.slash" : "eye")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .accessibilityLabel(showPasswords ? "Hide passwords" : "Show passwords")
+                            }
                         }
                         Text(PasswordPolicy.requirementsHint)
                             .font(.footnote)
@@ -56,9 +65,7 @@ struct SignUpView: View {
                     }
 
                     BorderedField {
-                        SecureField("Repeat password", text: $repeatPassword)
-                            .textContentType(.newPassword)
-                            .focused($focusedField, equals: .repeatPassword)
+                        passwordField("Repeat password", text: $repeatPassword, field: .repeatPassword)
                             .submitLabel(.go)
                             .onSubmit {
                                 if canSubmit {
@@ -93,6 +100,36 @@ struct SignUpView: View {
         .onAppear {
             viewModel.clearError()
         }
+        // Re-hide whenever the app leaves the foreground (app switcher, screenshots of it, etc.)
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                showPasswords = false
+            }
+        }
+    }
+
+    /// Same look and settings for both fields; only the field type swaps.
+    /// SecureField can't show text, so a plain TextField takes over when revealed.
+    private func passwordField(_ title: String, text: Binding<String>, field: Field) -> some View {
+        Group {
+            if showPasswords {
+                TextField(title, text: text)
+            } else {
+                SecureField(title, text: text)
+            }
+        }
+        .textContentType(showPasswords ? nil : .newPassword)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled() // keep the keyboard from learning the password
+        .focused($focusedField, equals: field)
+    }
+
+    private func toggleReveal() {
+        let current = focusedField
+        showPasswords.toggle()
+        // Swapping the field type destroys the old view, which drops focus.
+        // Restoring it on the next tick keeps the keyboard up.
+        Task { focusedField = current }
     }
 
     private func submit() {
