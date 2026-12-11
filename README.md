@@ -115,7 +115,8 @@ These are the decisions I'd want a reviewer to know about, and why I made them.
 - [x] Settings screen with the Face ID toggle
 - [x] Unit tests for the view model and the preference (using fakes)
 - [x] Re-lock on backgrounding and after 1 minute of inactivity
-- [ ] Sign-up flow
+- [x] Sign-up flow
+- [ ] Forgot password flow
 
 ## Getting started
 
