@@ -29,13 +29,22 @@ final class AuthViewModelLockTests: XCTestCase {
     }
 
     func test_lock_afterFreshSignIn_locksWhenLockPreferenceIsOn() async {
-        let harness = makeHarness()
+        let harness = makeHarness(lockEnabled: true)
         await harness.sut.signIn(email: "allan@example.com", password: "secret")
         XCTAssertEqual(harness.sut.state, .signedIn)
 
         harness.sut.lock()
 
         XCTAssertEqual(harness.sut.state, .locked)
+    }
+
+    func test_lock_afterFreshSignIn_withPreferenceNeverSet_staysSignedIn() async {
+        let harness = makeHarness()
+        await harness.sut.signIn(email: "allan@example.com", password: "secret")
+
+        harness.sut.lock()
+
+        XCTAssertEqual(harness.sut.state, .signedIn, "The lock is opt-in")
     }
 
     func test_lock_whenLockDisabled_staysSignedIn() async {

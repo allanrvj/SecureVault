@@ -9,6 +9,18 @@ import Foundation
 
 #if DEBUG
     struct PreviewAuthService: AuthService {
+        func signIn(email _: String, password _: String) async throws -> String {
+            "userID"
+        }
+
+        func currentUserID() async -> String? {
+            "userID"
+        }
+
+        func handleAuthRedirect(_: URL) async throws -> String {
+            "userID"
+        }
+
         func signIn(email _: String, password _: String) async throws {}
         func signOut() async throws {}
         func hasValidSession() async -> Bool {
@@ -16,7 +28,7 @@ import Foundation
         }
 
         func signUp(email _: String, password _: String) async throws -> SignUpOutcome {
-            .signedIn
+            .signedIn(userID: "userID")
         }
 
         func resendConfirmation(email _: String) async throws {}
@@ -27,7 +39,7 @@ import Foundation
         static var preview: AuthViewModel {
             AuthViewModel(service: PreviewAuthService(),
                           authenticator: FakeDeviceAuthenticator(),
-                          preference: BiometricPreference(store: FakeKeychainStore()))
+                          preferenceStore: FakeKeychainStore())
         }
     }
 

@@ -18,30 +18,50 @@ final class AuthViewModel {
     var state: State = .loading
     var errorMessage: String?
     var isSubmitting = false
+    var pendingConfirmationEmail: String? // drives a "check your inbox" message
 
     private(set) var settingsMessage: String?
     private(set) var isBiometricLockEnabled = false
 
     private var isAuthenticating = false
+    /// The signed-in user's lock setting; nil while nobody is signed in.
+    private var preference: BiometricPreference?
     private let service: AuthService
     private let authenticator: DeviceAuthenticator
-    private let preference: BiometricPreference
+    private let preferenceStore: KeychainStore
 
     init(service: AuthService,
          authenticator: DeviceAuthenticator,
-         preference: BiometricPreference) {
+         preferenceStore: KeychainStore) {
         self.service = service
         self.authenticator = authenticator
+        self.preferenceStore = preferenceStore
+        // No preference is read here: nobody is signed in yet.
+    }
+
+    // MARK: - Session
+
+    /// Points the lock setting at whoever just signed in.
+    private func startSession(for userID: String) {
+        let preference = BiometricPreference(store: preferenceStore, userID: userID)
         self.preference = preference
         isBiometricLockEnabled = preference.isEnabled()
     }
 
+    /// Forgets the current user. Their saved setting stays in the Keychain
+    /// for the next time they sign in.
+    private func endSession() {
+        preference = nil
+        isBiometricLockEnabled = false
+        settingsMessage = nil
+    }
+
     func restoreSession() async {
-        guard await service.hasValidSession() else {
+        guard let userID = await service.currentUserID() else {
             state = .signedOut
             return
         }
-        isBiometricLockEnabled = preference.isEnabled()
+        startSession(for: userID)
         state = isBiometricLockEnabled ? .locked : .signedIn
     }
 
@@ -51,14 +71,13 @@ final class AuthViewModel {
         defer { isSubmitting = false }
 
         do {
-            try await service.signIn(email: email, password: password)
+            let userID = try await service.signIn(email: email, password: password)
+            startSession(for: userID)
             state = .signedIn
         } catch {
             errorMessage = "Sign in failed. Check your email and password."
         }
     }
-
-    var pendingConfirmationEmail: String? // drives a "check your inbox" message
 
     func signUp(email: String, password: String) async {
         isSubmitting = true
@@ -67,7 +86,8 @@ final class AuthViewModel {
 
         do {
             switch try await service.signUp(email: email, password: password) {
-            case .signedIn:
+            case let .signedIn(userID):
+                startSession(for: userID)
                 state = .signedIn
             case .needsEmailConfirmation:
                 pendingConfirmationEmail = email
@@ -103,14 +123,16 @@ final class AuthViewModel {
         errorMessage = nil
 
         do {
-            try await service.handleAuthRedirect(url)
+            let userID = try await service.handleAuthRedirect(url)
 
             // Email confirmation succeeded.
             pendingConfirmationEmail = nil
 
-            // Apply the same biometric-lock behavior as session restoration.
-            isBiometricLockEnabled = preference.isEnabled()
-            state = isBiometricLockEnabled ? .locked : .signedIn
+            // The email link just proved who the user is, like a password sign-in,
+            // so let them straight in. Their lock setting applies from here on
+            // (backgrounding, idle timeout, next cold launch).
+            startSession(for: userID)
+            state = .signedIn
 
         } catch {
             errorMessage = "Couldn't verify your email. Please try the link again."
@@ -129,11 +151,15 @@ final class AuthViewModel {
         // We can also put this code inside defer, or inside do{} and also inside catch{}
         // but I prefer it this way because it deliberately shows that no matter what happens
         // the state will be signed out
+        endSession()
         state = .signedOut
     }
 
+    // MARK: - Lock
+
     func lock() {
-        guard state == .signedIn, preference.isEnabled() else { return }
+        // The setting was loaded for this user when their session started.
+        guard state == .signedIn, isBiometricLockEnabled else { return }
         state = .locked
     }
 
@@ -155,7 +181,11 @@ final class AuthViewModel {
         }
     }
 
+    // MARK: - Settings
+
     func setBiometricLock(_ enabled: Bool) async {
+        // Settings is only reachable while signed in; with no user there's nothing to save to.
+        guard preference != nil else { return }
         settingsMessage = nil
 
         guard enabled else {
@@ -178,6 +208,7 @@ final class AuthViewModel {
     }
 
     private func save(_ enabled: Bool) {
+        guard let preference else { return }
         do {
             try preference.setEnabled(enabled)
             isBiometricLockEnabled = enabled
@@ -188,7 +219,7 @@ final class AuthViewModel {
 
     #if DEBUG
         func resetBiometricLock() {
-            preference.reset()
+            preference?.reset()
             isBiometricLockEnabled = false
             settingsMessage = nil
         }

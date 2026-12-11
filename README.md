@@ -17,7 +17,7 @@ I built it as a portfolio project to show how I structure a small, testable iOS 
 - Sign in with email and password (Supabase Auth)
 - Restore the session on launch, so the user doesn't type their password every time
 - Log out, including when the network is unavailable
-- - Optional lock, turned on from Settings: when enabled, the app asks for Face ID / Touch ID (with device passcode as fallback) on cold launch, as soon as the app goes to the background, and after 1 minute without touches or typing
+- Optional lock, turned on from Settings: when enabled, the app asks for Face ID / Touch ID (with device passcode as fallback) on cold launch, as soon as the app goes to the background, and after 1 minute without touches or typing
 - Settings screen reached from a gear button on Home, using `NavigationStack`
 
 ## Tech stack
@@ -53,7 +53,7 @@ SecureVault/
 │   ├── DeviceAuthenticator       protocol (+ system implementation using LocalAuthentication)
 │   ├── KeychainStore             protocol
 │   ├── SystemKeychainStore       Keychain Services implementation
-│   └── BiometricPreference       stores the "lock enabled" setting
+│   └── BiometricPreference       stores each user's "lock enabled" setting
 ├── ViewModel/          AuthViewModel, PasswordPolicy
 ├── Views/              SignupLoginView, HomeView, SettingsView, LockedView
 ├── Components/         Reusable UI (BorderedField)
@@ -87,6 +87,8 @@ These are the decisions I'd want a reviewer to know about, and why I made them.
 
 **The preference fails closed.** If the Keychain can't be read, the app assumes the lock is enabled. "Never set" means off, and "can't tell" means on.
 
+**The lock setting belongs to the account, not the device.** Each user's choice is stored under its own Keychain key (based on their Supabase user ID). Signing out keeps it, so the same user gets it back on their next sign-in, while a different user signing in on the same device starts from the default instead of inheriting someone else's choice.
+
 **Keychain items use `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`.** They are readable only while the device is unlocked and are not migrated to other devices through backups.
 
 **If the device has no passcode, the gate can't be enforced.** On the lock screen the user is let in instead of being locked out of their own account. In Settings, enabling the lock is refused with an explanation.
@@ -99,8 +101,7 @@ These are the decisions I'd want a reviewer to know about, and why I made them.
 
 ### Known limitations
 
-- `hasValidSession()` uses `try?`, so it can't distinguish "no session" from "refresh failed because the device is offline". An offline user with a valid session is treated as signed out.
-- The biometric gate runs on cold launch only. Re-locking after time in the background is planned together with session expiry.
+- `currentUserID()` uses `try?`, so it can't distinguish "no session" from "refresh failed because the device is offline". An offline user with a valid session is treated as signed out.
 - Turning the lock off does not require a scan.
 - The app switcher snapshot is not covered yet: iOS captures the screen when the app is backgrounded, so vault content could appear there even though the app is locked. A privacy cover is planned.
 
@@ -113,7 +114,7 @@ These are the decisions I'd want a reviewer to know about, and why I made them.
 - [x] Face ID / Touch ID gate and lock screen
 - [x] Settings screen with the Face ID toggle
 - [x] Unit tests for the view model and the preference (using fakes)
-- [x] Re-lock after backgrounding for 5 mins
+- [x] Re-lock on backgrounding and after 1 minute of inactivity
 - [ ] Sign-up flow
 
 ## Getting started

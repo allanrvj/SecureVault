@@ -19,7 +19,9 @@ struct SecureVaultApp: App {
             )
         ),
         authenticator: SystemDeviceAuthenticator(),
-        preference: BiometricPreference(store: SystemKeychainStore())
+        // Pass the store, not a preference: the view model creates the
+        // per-user preference once restoreSession / signIn tells it who the user is.
+        preferenceStore: SystemKeychainStore()
     )
 
     var body: some Scene {

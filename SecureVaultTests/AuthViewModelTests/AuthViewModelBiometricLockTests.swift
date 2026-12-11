@@ -12,9 +12,8 @@ import XCTest
 final class AuthViewModelBiometricLockTests: XCTestCase {
     // MARK: - setBiometricLock (enable)
 
-    func test_setBiometricLock_enable_onSuccess_enablesAndPersists() async throws {
-        let harness = makeHarness()
-        try harness.preference.setEnabled(false)
+    func test_setBiometricLock_enable_onSuccess_enablesAndPersists() async {
+        let harness = await makeHarnessAfterSignIn(lockEnabled: false)
         harness.authenticator.result = .success
 
         await harness.sut.setBiometricLock(true)
@@ -25,7 +24,7 @@ final class AuthViewModelBiometricLockTests: XCTestCase {
     }
 
     func test_setBiometricLock_enable_usesExpectedAuthenticationReason() async {
-        let harness = makeHarness()
+        let harness = await makeHarnessAfterSignIn()
 
         await harness.sut.setBiometricLock(true)
 
@@ -33,7 +32,7 @@ final class AuthViewModelBiometricLockTests: XCTestCase {
     }
 
     func test_setBiometricLock_enable_whenCancelled_staysOffAndSavesNothing() async {
-        let harness = makeHarness(lockEnabled: false)
+        let harness = await makeHarnessAfterSignIn(lockEnabled: false)
         harness.authenticator.result = .cancelled
 
         await harness.sut.setBiometricLock(true)
@@ -44,7 +43,7 @@ final class AuthViewModelBiometricLockTests: XCTestCase {
     }
 
     func test_setBiometricLock_enable_whenAuthenticationFails_staysOffAndSavesNothing() async {
-        let harness = makeHarness(lockEnabled: false)
+        let harness = await makeHarnessAfterSignIn(lockEnabled: false)
         harness.authenticator.result = .failed
 
         await harness.sut.setBiometricLock(true)
@@ -55,7 +54,7 @@ final class AuthViewModelBiometricLockTests: XCTestCase {
     }
 
     func test_setBiometricLock_enable_whenDeviceLockUnavailable_showsSetupMessage() async {
-        let harness = makeHarness(lockEnabled: false)
+        let harness = await makeHarnessAfterSignIn(lockEnabled: false)
         harness.authenticator.result = .unavailable
 
         await harness.sut.setBiometricLock(true)
@@ -67,18 +66,20 @@ final class AuthViewModelBiometricLockTests: XCTestCase {
     }
 
     func test_setBiometricLock_enable_whenSaveFails_showsSaveErrorAndStaysOff() async {
-        let harness = makeHarness()
+        // Seeded "off" first; the store only starts failing afterwards.
+        let harness = await makeHarnessAfterSignIn(lockEnabled: false)
         harness.authenticator.result = .success
         harness.store.setError = TestError()
 
         await harness.sut.setBiometricLock(true)
 
-        XCTAssertTrue(harness.sut.isBiometricLockEnabled)
+        XCTAssertFalse(harness.sut.isBiometricLockEnabled)
+        XCTAssertFalse(harness.preference.isEnabled())
         XCTAssertEqual(harness.sut.settingsMessage, "Couldn't save the setting.")
     }
 
     func test_setBiometricLock_enable_clearsPreviousMessage() async {
-        let harness = makeHarness()
+        let harness = await makeHarnessAfterSignIn()
         harness.authenticator.result = .unavailable
         await harness.sut.setBiometricLock(true)
         XCTAssertNotNil(harness.sut.settingsMessage)
@@ -91,7 +92,7 @@ final class AuthViewModelBiometricLockTests: XCTestCase {
     }
 
     func test_setBiometricLock_enable_whileAuthenticationInFlight_isIgnored() async {
-        let harness = makeHarness()
+        let harness = await makeHarnessAfterSignIn()
         harness.authenticator.suspends = true
 
         let first = Task { await harness.sut.setBiometricLock(true) }
@@ -108,24 +109,33 @@ final class AuthViewModelBiometricLockTests: XCTestCase {
         XCTAssertEqual(harness.authenticator.callCount, 1)
     }
 
+    func test_setBiometricLock_whenSignedOut_doesNothing() async {
+        let harness = makeHarness(lockEnabled: false)
+        harness.service.hasSession = false
+        await harness.sut.restoreSession()
+
+        await harness.sut.setBiometricLock(true)
+
+        XCTAssertEqual(harness.authenticator.callCount, 0, "No user, so no prompt")
+        XCTAssertFalse(harness.sut.isBiometricLockEnabled)
+        XCTAssertFalse(harness.preference.isEnabled())
+    }
+
     // MARK: - setBiometricLock (disable)
 
     func test_setBiometricLock_disable_persistsWithoutPromptingForAuthentication() async {
-        let harness = makeHarness()
-        await harness.sut.setBiometricLock(true)
-        XCTAssertEqual(harness.authenticator.callCount, 1)
+        let harness = await makeHarnessAfterSignIn(lockEnabled: true)
 
         await harness.sut.setBiometricLock(false)
 
         XCTAssertFalse(harness.sut.isBiometricLockEnabled)
         XCTAssertFalse(harness.preference.isEnabled())
-        XCTAssertEqual(harness.authenticator.callCount, 1, "Disabling should not prompt again")
+        XCTAssertEqual(harness.authenticator.callCount, 0, "Disabling should not prompt")
         XCTAssertNil(harness.sut.settingsMessage)
     }
 
     func test_setBiometricLock_disable_whenSaveFails_showsSaveErrorAndKeepsLockEnabled() async {
-        let harness = makeHarness()
-        await harness.sut.setBiometricLock(true)
+        let harness = await makeHarnessAfterSignIn(lockEnabled: true)
         harness.store.setError = TestError()
 
         await harness.sut.setBiometricLock(false)
@@ -138,7 +148,7 @@ final class AuthViewModelBiometricLockTests: XCTestCase {
 
     #if DEBUG
         func test_resetBiometricLock_clearsFlagAndMessage() async {
-            let harness = makeHarness()
+            let harness = await makeHarnessAfterSignIn()
             harness.authenticator.result = .unavailable
             await harness.sut.setBiometricLock(true)
             XCTAssertNotNil(harness.sut.settingsMessage)
@@ -149,14 +159,13 @@ final class AuthViewModelBiometricLockTests: XCTestCase {
             XCTAssertNil(harness.sut.settingsMessage)
         }
 
-        func test_resetBiometricLock_removesStoredPreference_soDefaultAppliesAgain() async throws {
-            let harness = makeHarness()
-            try harness.preference.setEnabled(false)
-            XCTAssertFalse(harness.preference.isEnabled())
+        func test_resetBiometricLock_removesStoredPreference_soDefaultAppliesAgain() async {
+            let harness = await makeHarnessAfterSignIn(lockEnabled: true)
+            XCTAssertTrue(harness.preference.isEnabled())
 
             harness.sut.resetBiometricLock()
 
-            XCTAssertTrue(harness.preference.isEnabled(), "Never-set preference defaults to on")
+            XCTAssertFalse(harness.preference.isEnabled(), "Never-set preference defaults to off")
         }
     #endif // DEBUG
 }

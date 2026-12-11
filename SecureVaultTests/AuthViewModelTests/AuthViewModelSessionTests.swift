@@ -34,14 +34,14 @@ final class AuthViewModelSessionTests: XCTestCase {
         XCTAssertFalse(harness.sut.isBiometricLockEnabled)
     }
 
-    func test_restoreSession_withValidSessionAndPreferenceNeverSet_isLocked() async {
+    func test_restoreSession_withValidSessionAndPreferenceNeverSet_isSignedIn() async {
         let harness = makeHarness()
         harness.service.hasSession = true
 
         await harness.sut.restoreSession()
 
-        XCTAssertEqual(harness.sut.state, .locked)
-        XCTAssertTrue(harness.sut.isBiometricLockEnabled)
+        XCTAssertEqual(harness.sut.state, .signedIn, "The lock is opt-in")
+        XCTAssertFalse(harness.sut.isBiometricLockEnabled)
     }
 
     func test_restoreSession_withValidSessionAndLockEnabled_isLocked() async throws {

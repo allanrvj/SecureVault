@@ -20,23 +20,33 @@ import XCTest
 struct TestError: Error {}
 
 final class FakeAuthService: AuthService, @unchecked Sendable {
-    func signUp(email _: String, password _: String) async throws -> SecureVault.SignUpOutcome {
-        .signedIn
-    }
+    static let defaultUserID = "user-1"
 
-    func resendConfirmation(email _: String) async throws {}
-
+    /// Who the fake signs in as. Change it to simulate a different account.
+    var userID = FakeAuthService.defaultUserID
     var hasSession = false
     var signInError: Error?
     var signOutError: Error?
     var suspendSignIn = false
 
+    /// nil means "signed in straight away as `userID`".
+    var signUpOutcome: SecureVault.SignUpOutcome?
+    var signUpError: Error?
+    var suspendSignUp = false
+    var resendConfirmationError: Error?
+    var authRedirectError: Error?
+
     private(set) var signInCalls: [(email: String, password: String)] = []
+    private(set) var signUpCalls: [(email: String, password: String)] = []
+    private(set) var resendConfirmationEmails: [String] = []
+    private(set) var handledRedirectURLs: [URL] = []
     private(set) var signOutCallCount = 0
     private(set) var isSignInSuspended = false
+    private(set) var isSignUpSuspended = false
     private var signInContinuation: CheckedContinuation<Void, Never>?
+    private var signUpContinuation: CheckedContinuation<Void, Never>?
 
-    func signIn(email: String, password: String) async throws {
+    func signIn(email: String, password: String) async throws -> String {
         signInCalls.append((email, password))
         if suspendSignIn {
             await withCheckedContinuation { continuation in
@@ -47,12 +57,41 @@ final class FakeAuthService: AuthService, @unchecked Sendable {
         if let signInError {
             throw signInError
         }
+        return userID
     }
 
     func finishSignIn() {
         isSignInSuspended = false
         signInContinuation?.resume()
         signInContinuation = nil
+    }
+
+    func signUp(email: String, password: String) async throws -> SecureVault.SignUpOutcome {
+        signUpCalls.append((email, password))
+        // Same parking trick as signIn: lets a test look at isSubmitting mid-call.
+        if suspendSignUp {
+            await withCheckedContinuation { continuation in
+                self.signUpContinuation = continuation
+                self.isSignUpSuspended = true
+            }
+        }
+        if let signUpError {
+            throw signUpError
+        }
+        return signUpOutcome ?? .signedIn(userID: userID)
+    }
+
+    func finishSignUp() {
+        isSignUpSuspended = false
+        signUpContinuation?.resume()
+        signUpContinuation = nil
+    }
+
+    func resendConfirmation(email: String) async throws {
+        resendConfirmationEmails.append(email)
+        if let resendConfirmationError {
+            throw resendConfirmationError
+        }
     }
 
     func signOut() async throws {
@@ -62,11 +101,17 @@ final class FakeAuthService: AuthService, @unchecked Sendable {
         }
     }
 
-    func hasValidSession() async -> Bool {
-        hasSession
+    func currentUserID() async -> String? {
+        hasSession ? userID : nil
     }
 
-    func handleAuthRedirect(_: URL) async throws {}
+    func handleAuthRedirect(_ url: URL) async throws -> String {
+        handledRedirectURLs.append(url)
+        if let authRedirectError {
+            throw authRedirectError
+        }
+        return userID
+    }
 }
 
 final class FakeDeviceAuthenticator: DeviceAuthenticator, @unchecked Sendable {
@@ -104,37 +149,28 @@ struct Harness {
     let service: FakeAuthService
     let authenticator: FakeDeviceAuthenticator
     let store: InMemoryKeychainStore
+    /// The default fake user's setting, read straight from the store.
     let preference: BiometricPreference
+
+    /// Any user's setting, for tests that switch accounts.
+    func preference(for userID: String) async -> BiometricPreference {
+        await BiometricPreference(store: store, userID: userID)
+    }
 }
 
+/// `lockEnabled` seeds the default fake user's saved setting; nil leaves it never set.
 @MainActor
 func makeHarness(lockEnabled: Bool? = nil) -> Harness {
     let service = FakeAuthService()
     let authenticator = FakeDeviceAuthenticator()
     let store = InMemoryKeychainStore()
-    let preference = BiometricPreference(store: store)
+    let preference = BiometricPreference(store: store, userID: FakeAuthService.defaultUserID)
     if let lockEnabled {
-        try? preference.setEnabled(lockEnabled) // seeded before the view model reads it in init
+        try? preference.setEnabled(lockEnabled) // read when that user's session starts
     }
     let sut = AuthViewModel(service: service,
                             authenticator: authenticator,
-                            preference: preference)
-    return Harness(sut: sut,
-                   service: service,
-                   authenticator: authenticator,
-                   store: store,
-                   preference: preference)
-}
-
-@MainActor
-func makeHarness() -> Harness {
-    let service = FakeAuthService()
-    let authenticator = FakeDeviceAuthenticator()
-    let store = InMemoryKeychainStore()
-    let preference = BiometricPreference(store: store)
-    let sut = AuthViewModel(service: service,
-                            authenticator: authenticator,
-                            preference: preference)
+                            preferenceStore: store)
     return Harness(sut: sut,
                    service: service,
                    authenticator: authenticator,
@@ -145,10 +181,19 @@ func makeHarness() -> Harness {
 /// A view model that has restored a valid session with the lock enabled.
 @MainActor
 func makeLockedHarness() async -> Harness {
-    let harness = makeHarness()
+    let harness = makeHarness(lockEnabled: true) // never set is off, so opt in explicitly
     harness.service.hasSession = true
     await harness.sut.restoreSession()
     XCTAssertEqual(harness.sut.state, .locked, "Precondition: view model should be locked")
+    return harness
+}
+
+/// A view model straight after a password sign-in (never locked, whatever the setting).
+@MainActor
+func makeHarnessAfterSignIn(lockEnabled: Bool? = nil) async -> Harness {
+    let harness = makeHarness(lockEnabled: lockEnabled)
+    await harness.sut.signIn(email: "allan@example.com", password: "secret")
+    XCTAssertEqual(harness.sut.state, .signedIn, "Precondition: view model should be signed in")
     return harness
 }
 

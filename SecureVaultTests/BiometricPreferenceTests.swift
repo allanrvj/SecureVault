@@ -2,209 +2,170 @@
 //  BiometricPreferenceTests.swift
 //  SecureVaultTests
 //
-//  Created by Allan Ray Jasa on 23/10/2026.
+//  Created by Allan Ray Jasa on 11/12/2026.
 //
 
 @testable import SecureVault
 import XCTest
 
-/// `@MainActor` + `async` on every test: a synchronous test of a main-actor
-/// type crashes with a bad free on iOS 26.3. This stays safe whether or not the
-/// target's default actor isolation makes `BiometricPreference` main-actor.
+// File-level so they're shared without touching test-class isolation.
+private let userID = "user-1"
+private let otherUserID = "user-2"
+private let userKey = "biometricUnlockEnabled.\(userID)"
+
+/// @MainActor because the project's default isolation is MainActor, so
+/// BiometricPreference and InMemoryKeychainStore are main-actor types.
 @MainActor
 final class BiometricPreferenceTests: XCTestCase {
-    // MARK: Harness
-
-    private let expectedKey = "biometricUnlockEnabled"
-
-    private func makeSUT() -> (sut: BiometricPreference, store: InMemoryKeychainStore) {
+    /// A fresh store and preference per test. Used instead of setUp(), which XCTest
+    /// declares nonisolated and so can't touch main-actor types synchronously.
+    private func makeSUT(for id: String = userID) -> (sut: BiometricPreference, store: InMemoryKeychainStore) {
         let store = InMemoryKeychainStore()
-        return (BiometricPreference(store: store), store)
+        return (BiometricPreference(store: store, userID: id), store)
     }
 
-    // MARK: - isEnabled
+    // MARK: - Default
 
-    func test_isEnabled_whenNeverSet_returnsTrue() async {
+    func test_isEnabled_whenNeverSet_isOff() {
         let (sut, _) = makeSUT()
 
+        XCTAssertFalse(sut.isEnabled(), "The lock is opt-in")
+    }
+
+    // MARK: - Saving and reading
+
+    func test_setEnabledTrue_thenIsEnabled_isOn() throws {
+        let (sut, _) = makeSUT()
+
+        try sut.setEnabled(true)
+
         XCTAssertTrue(sut.isEnabled())
     }
 
-    func test_isEnabled_whenStoredAsEnabled_returnsTrue() async {
-        let (sut, store) = makeSUT()
-        store.storage[expectedKey] = Data([1])
+    func test_setEnabledFalse_thenIsEnabled_isOff() throws {
+        let (sut, _) = makeSUT()
 
-        XCTAssertTrue(sut.isEnabled())
-    }
-
-    func test_isEnabled_whenStoredAsDisabled_returnsFalse() async {
-        let (sut, store) = makeSUT()
-        store.storage[expectedKey] = Data([0])
+        try sut.setEnabled(false)
 
         XCTAssertFalse(sut.isEnabled())
     }
 
-    func test_isEnabled_whenKeychainReadFails_failsClosedAndReturnsTrue() async {
+    func test_setEnabled_overwritesPreviousValue() throws {
+        let (sut, _) = makeSUT()
+
+        try sut.setEnabled(true)
+        try sut.setEnabled(false)
+
+        XCTAssertFalse(sut.isEnabled())
+    }
+
+    func test_setEnabled_storesOneByteUnderPerUserKey() throws {
         let (sut, store) = makeSUT()
-        store.storage[expectedKey] = Data([0])
+
+        try sut.setEnabled(true)
+        XCTAssertEqual(try store.get(userKey), Data([1]))
+
+        try sut.setEnabled(false)
+        XCTAssertEqual(try store.get(userKey), Data([0]))
+    }
+
+    func test_isEnabled_withUnexpectedStoredData_isOff() throws {
+        let (sut, store) = makeSUT()
+        // Anything other than [1] reads as off (documents current behaviour).
+        try store.set(Data([2]), for: userKey)
+
+        XCTAssertFalse(sut.isEnabled())
+    }
+
+    func test_newInstanceForSameUser_readsSavedValue() throws {
+        let (sut, store) = makeSUT()
+        try sut.setEnabled(true)
+
+        let again = BiometricPreference(store: store, userID: userID)
+
+        XCTAssertTrue(again.isEnabled(), "The value lives in the store, not the struct")
+    }
+
+    // MARK: - Failures
+
+    func test_isEnabled_whenReadFails_failsClosedAndIsOn() {
+        let (sut, store) = makeSUT()
         store.getError = TestError()
 
-        XCTAssertTrue(sut.isEnabled(), "A read failure should assume the user wants protection")
+        XCTAssertTrue(sut.isEnabled(), "Can't tell, so assume the user wants protection")
     }
 
-    func test_isEnabled_whenOnlyOtherKeysStored_returnsTrue() async {
+    func test_isEnabled_whenReadFails_isOnEvenIfOffWasSaved() throws {
         let (sut, store) = makeSUT()
-        store.storage["someOtherKey"] = Data([0])
-
-        XCTAssertTrue(sut.isEnabled(), "Values under other keys must not affect the preference")
-    }
-
-    // MARK: - isEnabled (unexpected stored data)
-
-    //
-    // These document the current behaviour: only `Data([1])` counts as enabled,
-    // so anything else that can be read is treated as disabled.
-
-    func test_isEnabled_whenStoredDataIsEmpty_returnsFalse() async {
-        let (sut, store) = makeSUT()
-        store.storage[expectedKey] = Data()
-
-        XCTAssertFalse(sut.isEnabled())
-    }
-
-    func test_isEnabled_whenStoredDataIsUnrecognised_returnsFalse() async {
-        let (sut, store) = makeSUT()
-        store.storage[expectedKey] = Data([2])
-
-        XCTAssertFalse(sut.isEnabled())
-    }
-
-    // MARK: - setEnabled
-
-    func test_setEnabled_true_storesOneUnderExpectedKey() async throws {
-        let (sut, store) = makeSUT()
-
-        try sut.setEnabled(true)
-
-        XCTAssertEqual(store.storage[expectedKey], Data([1]))
-        XCTAssertEqual(store.storage.count, 1)
-    }
-
-    func test_setEnabled_false_storesZeroUnderExpectedKey() async throws {
-        let (sut, store) = makeSUT()
-
         try sut.setEnabled(false)
-
-        XCTAssertEqual(store.storage[expectedKey], Data([0]))
-        XCTAssertEqual(store.storage.count, 1)
-    }
-
-    func test_setEnabled_false_makesIsEnabledReturnFalse() async throws {
-        let (sut, _) = makeSUT()
-
-        try sut.setEnabled(false)
-
-        XCTAssertFalse(sut.isEnabled())
-    }
-
-    func test_setEnabled_true_makesIsEnabledReturnTrue() async throws {
-        let (sut, _) = makeSUT()
-
-        try sut.setEnabled(true)
+        store.getError = TestError()
 
         XCTAssertTrue(sut.isEnabled())
     }
 
-    func test_setEnabled_toggledRepeatedly_reflectsLatestValue() async throws {
-        let (sut, _) = makeSUT()
-
-        try sut.setEnabled(false)
-        XCTAssertFalse(sut.isEnabled())
-
-        try sut.setEnabled(true)
-        XCTAssertTrue(sut.isEnabled())
-
-        try sut.setEnabled(false)
-        XCTAssertFalse(sut.isEnabled())
-    }
-
-    func test_setEnabled_calledTwice_overwritesInsteadOfAddingEntries() async throws {
+    func test_setEnabled_whenWriteFails_throwsAndKeepsPreviousValue() throws {
         let (sut, store) = makeSUT()
-
         try sut.setEnabled(true)
-        try sut.setEnabled(false)
-
-        XCTAssertEqual(store.storage.count, 1)
-        XCTAssertEqual(store.storage[expectedKey], Data([0]))
-    }
-
-    func test_setEnabled_whenKeychainWriteFails_throwsAndStoresNothing() async {
-        let (sut, store) = makeSUT()
         store.setError = TestError()
 
         XCTAssertThrowsError(try sut.setEnabled(false))
-        XCTAssertTrue(store.storage.isEmpty)
+        XCTAssertTrue(sut.isEnabled())
     }
 
-    func test_setEnabled_whenKeychainWriteFails_keepsPreviousValue() async throws {
+    // MARK: - Per user
+
+    func test_users_haveIndependentSettings() throws {
         let (sut, store) = makeSUT()
-        try sut.setEnabled(false)
-        store.setError = TestError()
+        let other = BiometricPreference(store: store, userID: otherUserID)
 
-        XCTAssertThrowsError(try sut.setEnabled(true))
+        try sut.setEnabled(true)
 
-        XCTAssertFalse(sut.isEnabled(), "A failed write must not change the stored preference")
+        XCTAssertTrue(sut.isEnabled())
+        XCTAssertFalse(other.isEnabled(), "Second user still has the default")
     }
 
-    // MARK: - Persistence
+    func test_users_savingOneDoesNotOverwriteTheOther() throws {
+        let (sut, store) = makeSUT()
+        let other = BiometricPreference(store: store, userID: otherUserID)
 
-    func test_isEnabled_onNewInstanceSharingStore_returnsPersistedValue() async throws {
-        let store = InMemoryKeychainStore()
-        try BiometricPreference(store: store).setEnabled(false)
+        try sut.setEnabled(true)
+        try other.setEnabled(false)
 
-        let reloaded = BiometricPreference(store: store)
-
-        XCTAssertFalse(reloaded.isEnabled())
+        XCTAssertTrue(sut.isEnabled())
+        XCTAssertFalse(other.isEnabled())
     }
 
     // MARK: - reset
 
     #if DEBUG
-        func test_reset_afterSetEnabledFalse_restoresDefaultOn() async throws {
+        func test_reset_removesSavedValue_soDefaultAppliesAgain() throws {
             let (sut, store) = makeSUT()
-            try sut.setEnabled(false)
+            try sut.setEnabled(true)
+
+            sut.reset()
+
             XCTAssertFalse(sut.isEnabled())
-
-            sut.reset()
-
-            XCTAssertTrue(store.storage.isEmpty)
-            XCTAssertTrue(sut.isEnabled(), "Never-set preference defaults to on")
+            XCTAssertNil(try store.get(userKey))
         }
 
-        func test_reset_always_deletesExpectedKey() async {
+        func test_reset_onlyAffectsThatUser() throws {
             let (sut, store) = makeSUT()
+            let other = BiometricPreference(store: store, userID: otherUserID)
+            try sut.setEnabled(true)
+            try other.setEnabled(true)
 
             sut.reset()
 
-            XCTAssertEqual(store.deletedKeys, [expectedKey])
+            XCTAssertFalse(sut.isEnabled())
+            XCTAssertTrue(other.isEnabled())
         }
 
-        func test_reset_whenNothingStored_keepsDefaultOn() async {
+        func test_reset_whenNothingSaved_doesNotCrash() {
             let (sut, _) = makeSUT()
 
             sut.reset()
 
-            XCTAssertTrue(sut.isEnabled())
+            XCTAssertFalse(sut.isEnabled())
         }
-
-        func test_reset_whenKeychainDeleteFails_keepsStoredValue() async throws {
-            let (sut, store) = makeSUT()
-            try sut.setEnabled(false)
-            store.deleteError = TestError()
-
-            sut.reset()
-
-            XCTAssertFalse(sut.isEnabled(), "A failed delete leaves the stored preference untouched")
-        }
-    #endif
+    #endif // DEBUG
 }

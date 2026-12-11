@@ -7,17 +7,21 @@
 
 import Foundation
 
+/// One user's Face ID unlock setting. Each account gets its own Keychain entry,
+/// so someone else signing in on the same device starts from the default
+/// instead of inheriting the previous user's choice.
 struct BiometricPreference {
     private let store: KeychainStore
-    private let key = "biometricUnlockEnabled"
+    private let key: String
 
-    init(store: KeychainStore) {
+    init(store: KeychainStore, userID: String) {
         self.store = store
+        key = "biometricUnlockEnabled.\(userID)"
     }
 
     func isEnabled() -> Bool {
         do {
-            guard let data = try store.get(key) else { return true } // never set: default on
+            guard let data = try store.get(key) else { return false } // never set: default off (opt-in)
             return data == Data([1])
         } catch {
             // Can't read the preference: assume the user wants protection
